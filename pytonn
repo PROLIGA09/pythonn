@@ -1,0 +1,329 @@
+from flask import Flask, jsonify, request
+from flask_cors import CORS
+import os
+from datetime import datetime
+import random
+
+app = Flask(__name__)
+CORS(app)  # Frontend bilan ishlash uchun
+
+# Ma'lumotlar bazasi o'rniga (oddiy demo)
+users_db = {}
+projects_db = {}
+tasks_db = {}
+
+# Mock data
+def init_mock_data():
+    projects_db[1] = {
+        'id': 1,
+        'title': 'Vizula Studio Website',
+        'description': 'Yangi vebsayt dizayni va ishlab chiqish',
+        'category': 'Web Design',
+        'status': 'active',
+        'progress': 75,
+        'created_at': '2024-01-15',
+        'deadline': '2024-03-30'
+    }
+    
+    tasks_db[1] = {
+        'id': 1,
+        'title': 'Homepage design',
+        'project_id': 1,
+        'status': 'completed',
+        'priority': 'high',
+        'assigned_to': 'Ali'
+    }
+
+init_mock_data()
+
+# ==================== ASOSIY ROUTES ====================
+
+@app.route('/')
+def home():
+    return jsonify({
+        'message': '🎨 Vizula Studio Backend API',
+        'version': '1.0.0',
+        'status': 'running',
+        'timestamp': datetime.now().isoformat(),
+        'endpoints': {
+            'projects': '/api/projects',
+            'tasks': '/api/tasks',
+            'stats': '/api/stats',
+            'upload': '/api/upload',
+            'health': '/health'
+        }
+    })
+
+@app.route('/health')
+def health_check():
+    return jsonify({
+        'status': 'healthy',
+        'timestamp': datetime.now().isoformat(),
+        'service': 'vizula-backend'
+    })
+
+# ==================== PROJECTS API ====================
+
+@app.route('/api/projects', methods=['GET'])
+def get_projects():
+    try:
+        projects = list(projects_db.values())
+        
+        # Filter by status
+        status = request.args.get('status')
+        if status:
+            projects = [p for p in projects if p['status'] == status]
+        
+        # Filter by category
+        category = request.args.get('category')
+        if category:
+            projects = [p for p in projects if p['category'] == category]
+        
+        return jsonify({
+            'success': True,
+            'count': len(projects),
+            'projects': projects
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/projects/<int:project_id>', methods=['GET'])
+def get_project(project_id):
+    try:
+        if project_id not in projects_db:
+            return jsonify({'success': False, 'error': 'Project not found'}), 404
+        
+        project = projects_db[project_id]
+        
+        # Project tasks
+        project_tasks = [t for t in tasks_db.values() if t.get('project_id') == project_id]
+        project['tasks'] = project_tasks
+        
+        return jsonify({'success': True, 'project': project})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/projects', methods=['POST'])
+def create_project():
+    try:
+        data = request.json
+        
+        # Validation
+        if not data.get('title'):
+            return jsonify({'success': False, 'error': 'Title is required'}), 400
+        
+        # Generate new ID
+        new_id = max(projects_db.keys()) + 1 if projects_db else 1
+        
+        # Create project
+        project = {
+            'id': new_id,
+            'title': data['title'],
+            'description': data.get('description', ''),
+            'category': data.get('category', 'uncategorized'),
+            'status': data.get('status', 'planning'),
+            'progress': data.get('progress', 0),
+            'created_at': datetime.now().strftime('%Y-%m-%d'),
+            'deadline': data.get('deadline')
+        }
+        
+        projects_db[new_id] = project
+        
+        return jsonify({
+            'success': True,
+            'message': 'Project created successfully',
+            'project': project
+        }), 201
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+# ==================== TASKS API ====================
+
+@app.route('/api/tasks', methods=['GET'])
+def get_tasks():
+    try:
+        tasks = list(tasks_db.values())
+        
+        # Filter by project
+        project_id = request.args.get('project_id')
+        if project_id:
+            tasks = [t for t in tasks if t.get('project_id') == int(project_id)]
+        
+        # Filter by status
+        status = request.args.get('status')
+        if status:
+            tasks = [t for t in tasks if t['status'] == status]
+        
+        return jsonify({
+            'success': True,
+            'count': len(tasks),
+            'tasks': tasks
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/tasks', methods=['POST'])
+def create_task():
+    try:
+        data = request.json
+        
+        if not data.get('title'):
+            return jsonify({'success': False, 'error': 'Title is required'}), 400
+        
+        new_id = max(tasks_db.keys()) + 1 if tasks_db else 1
+        
+        task = {
+            'id': new_id,
+            'title': data['title'],
+            'description': data.get('description', ''),
+            'project_id': data.get('project_id'),
+            'status': data.get('status', 'todo'),
+            'priority': data.get('priority', 'medium'),
+            'assigned_to': data.get('assigned_to', 'Unassigned'),
+            'created_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'due_date': data.get('due_date')
+        }
+        
+        tasks_db[new_id] = task
+        
+        return jsonify({
+            'success': True,
+            'message': 'Task created successfully',
+            'task': task
+        }), 201
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+# ==================== STATISTICS ====================
+
+@app.route('/api/stats', methods=['GET'])
+def get_stats():
+    try:
+        total_projects = len(projects_db)
+        active_projects = len([p for p in projects_db.values() if p['status'] == 'active'])
+        completed_projects = len([p for p in projects_db.values() if p['status'] == 'completed'])
+        
+        total_tasks = len(tasks_db)
+        completed_tasks = len([t for t in tasks_db.values() if t['status'] == 'completed'])
+        pending_tasks = len([t for t in tasks_db.values() if t['status'] in ['todo', 'in_progress']])
+        
+        # Calculate average progress
+        avg_progress = sum(p['progress'] for p in projects_db.values()) / total_projects if total_projects > 0 else 0
+        
+        stats = {
+            'projects': {
+                'total': total_projects,
+                'active': active_projects,
+                'completed': completed_projects,
+                'avg_progress': round(avg_progress, 1)
+            },
+            'tasks': {
+                'total': total_tasks,
+                'completed': completed_tasks,
+                'pending': pending_tasks,
+                'completion_rate': round((completed_tasks / total_tasks * 100) if total_tasks > 0 else 0, 1)
+            },
+            'performance': {
+                'uptime': '100%',
+                'response_time': '45ms',
+                'last_updated': datetime.now().isoformat()
+            }
+        }
+        
+        return jsonify({'success': True, 'stats': stats})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+# ==================== FILE UPLOAD ====================
+
+@app.route('/api/upload', methods=['POST'])
+def upload_file():
+    try:
+        if 'file' not in request.files:
+            return jsonify({'success': False, 'error': 'No file provided'}), 400
+        
+        file = request.files['file']
+        
+        if file.filename == '':
+            return jsonify({'success': False, 'error': 'No file selected'}), 400
+        
+        # Simple file validation
+        allowed_extensions = {'png', 'jpg', 'jpeg', 'gif', 'pdf', 'doc', 'docx'}
+        file_ext = file.filename.rsplit('.', 1)[1].lower() if '.' in file.filename else ''
+        
+        if file_ext not in allowed_extensions:
+            return jsonify({'success': False, 'error': 'File type not allowed'}), 400
+        
+        # Generate filename
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        filename = f"{timestamp}_{file.filename}"
+        
+        # In production, save to storage
+        # file.save(os.path.join('uploads', filename))
+        
+        file_info = {
+            'filename': filename,
+            'original_name': file.filename,
+            'size': len(file.read()),
+            'type': file.content_type,
+            'uploaded_at': datetime.now().isoformat(),
+            'url': f"/uploads/{filename}"  # Mock URL
+        }
+        
+        return jsonify({
+            'success': True,
+            'message': 'File uploaded successfully',
+            'file': file_info
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+# ==================== DEMO DATA GENERATOR ====================
+
+@app.route('/api/demo/generate', methods=['POST'])
+def generate_demo_data():
+    try:
+        categories = ['Web Design', 'Mobile App', 'Branding', 'UI/UX', 'Marketing']
+        statuses = ['planning', 'active', 'on_hold', 'completed']
+        priorities = ['low', 'medium', 'high']
+        names = ['Ali', 'Vali', 'Hasan', 'Husan', 'Dilshod', 'Kamola', 'Sevara']
+        
+        # Generate 5 demo projects
+        for i in range(2, 7):  # Start from 2 since 1 already exists
+            projects_db[i] = {
+                'id': i,
+                'title': f'Project {i}: {random.choice(categories)}',
+                'description': f'This is a demo project for {random.choice(categories)}',
+                'category': random.choice(categories),
+                'status': random.choice(statuses),
+                'progress': random.randint(0, 100),
+                'created_at': f'2024-0{random.randint(1,9)}-{random.randint(10,28)}',
+                'deadline': f'2024-{random.randint(6,12)}-{random.randint(10,30)}'
+            }
+            
+            # Generate 3-5 tasks for each project
+            for j in range(random.randint(3, 5)):
+                task_id = len(tasks_db) + 1
+                tasks_db[task_id] = {
+                    'id': task_id,
+                    'title': f'Task {j+1} for Project {i}',
+                    'description': f'Description for task {j+1}',
+                    'project_id': i,
+                    'status': random.choice(['todo', 'in_progress', 'completed']),
+                    'priority': random.choice(priorities),
+                    'assigned_to': random.choice(names),
+                    'created_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                }
+        
+        return jsonify({
+            'success': True,
+            'message': 'Demo data generated successfully',
+            'projects_created': 5,
+            'tasks_created': len(tasks_db) - 1
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', 5000))
+    app.run(host='0.0.0.0', port=port, debug=True)
